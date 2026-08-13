@@ -120,6 +120,17 @@ class CreatePurchaseOrderRequest(BaseModel):
     expected_delivery_date: str
     notes: Optional[str] = None
 
+class RestockOrderItem(BaseModel):
+    sku: str
+    name: str
+    quantity: int
+    unit_cost: float
+    category: str
+    warehouse: str
+
+class RestockOrderRequest(BaseModel):
+    items: List[RestockOrderItem]
+
 # API endpoints
 @app.get("/")
 def root():
@@ -303,6 +314,34 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+@app.post("/api/restock-orders", response_model=Order)
+def create_restock_order(request: RestockOrderRequest):
+    """Create a restocking order from demand forecast recommendations."""
+    import uuid
+    from datetime import datetime, timedelta
+    now = datetime.utcnow()
+    order_id = str(len(orders) + 1)
+    order_number = f"RST-{now.strftime('%Y%m%d')}-{uuid.uuid4().hex[:4].upper()}"
+    total = sum(i.quantity * i.unit_cost for i in request.items)
+    new_order = {
+        "id": order_id,
+        "order_number": order_number,
+        "customer": "Internal Restocking",
+        "items": [
+            {"sku": i.sku, "name": i.name, "quantity": i.quantity, "unit_price": i.unit_cost}
+            for i in request.items
+        ],
+        "status": "Restocking",
+        "order_date": now.isoformat(),
+        "expected_delivery": (now + timedelta(days=14)).isoformat(),
+        "total_value": round(total, 2),
+        "actual_delivery": None,
+        "warehouse": request.items[0].warehouse if request.items else None,
+        "category": request.items[0].category if request.items else None,
+    }
+    orders.append(new_order)
+    return new_order
 
 if __name__ == "__main__":
     import uvicorn
